@@ -1,0 +1,52 @@
+import { DatabaseSync } from 'node:sqlite';
+import { getLoadablePath } from 'sqlite-vec';
+
+export const DB_PATH = process.env.DB_PATH ?? 'scripting-news.db';
+
+export function openDb(path = DB_PATH): DatabaseSync {
+  const db = new DatabaseSync(path, { allowExtension: true });
+  db.loadExtension(getLoadablePath());
+  db.exec(`
+    pragma journal_mode = wal;
+    create table if not exists meta(key text primary key, value text not null);
+    create table if not exists posts(
+      url text primary key,
+      date text not null,
+      created text not null,
+      title text,
+      body text not null
+    );
+    create index if not exists posts_date on posts(date);
+    create table if not exists chunks(
+      id integer primary key,
+      url text not null,
+      seq integer not null,
+      text text not null,
+      hash text not null unique
+    );
+    create index if not exists chunks_url on chunks(url);
+    create virtual table if not exists chunks_fts using fts5(text, tokenize = 'porter unicode61');
+  `);
+  return db;
+}
+
+export function getMeta(db: DatabaseSync, key: string): string | undefined {
+  const row = db.prepare('select value from meta where key = ?').get(key) as { value: string } | undefined;
+  return row?.value;
+}
+
+export function setMeta(db: DatabaseSync, key: string, value: string): void {
+  db.prepare('insert into meta(key, value) values (?, ?) on conflict(key) do update set value = excluded.value').run(key, value);
+}
+
+// vec0 tables fix their dimension at creation, so this lives apart from the static schema.
+export function ensureVecTable(db: DatabaseSync, dims: number): void {
+  db.exec(`create virtual table if not exists chunks_vec using vec0(
+    embedding float[${dims}] distance_metric=cosine,
+    date text
+  )`);
+}
+
+export function vecBlob(v: Float32Array): Uint8Array {
+  return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+}

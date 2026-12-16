@@ -1,0 +1,26 @@
+{
+  "name": "davemcp",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "fast-xml-parser": "^5.12.1",
+    "sqlite-vec": "^0.1.9",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "scripts": {
+    "fetch": "./scripts/fetch-archive.sh",
+    "ingest": "node src/ingest.ts data/Scripting-News/blog/opml",
+    "start": "node src/server.ts",
+    "search": "node src/cli.ts",
+    "typecheck": "tsc"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
