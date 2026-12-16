@@ -15,7 +15,7 @@
   },
   "scripts": {
     "fetch": "./scripts/fetch-archive.sh",
-    "ingest": "node src/ingest.ts data/Scripting-News/blog/opml",
+    "ingest": "node src/ingest.ts",
     "start": "node src/server.ts",
     "search": "node src/cli.ts",
     "typecheck": "tsc"

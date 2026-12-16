@@ -7,7 +7,9 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { getMeta, openDb } from './db.ts';
 import { loadEmbedder } from './embed.ts';
+import { SOURCES } from './parse.ts';
 import { getDay, getPost, search, type Hit } from './search.ts';
+import { parseQuery, renderResults, searchForm } from './web.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const db = openDb();
@@ -19,26 +21,46 @@ if (getMeta(db, 'model') !== embedder.model) {
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
 const text = (s: string) => ({ content: [{ type: 'text' as const, text: s }] });
 
+const LABEL = { 'scripting-news': 'Scripting News', 'this.how': 'this.how' } as const;
+
+// Search results and get_post may hand back https, a ?title= suffix, or this.how's index.opml form.
+function canonicalUrl(url: string): string {
+  return url
+    .replace(/^https:/, 'http:')
+    .replace(/\?[^#]*/, '')
+    .replace(/^http:\/\/www\./, 'http://')
+    .replace(/^(http:\/\/this\.how\/.*?)index\.opml$/, '$1')
+    .replace(/^(http:\/\/this\.how\/(?:[^#]*\/)?[^/#.]+)$/, '$1/');
+}
+
 function formatHit(h: Hit, i: number): string {
-  const head = `[${i + 1}] ${h.title ?? '(untitled)'} — ${h.date}\n${h.url}`;
+  const head = `[${i + 1}] ${h.title ?? '(untitled)'} — ${LABEL[h.source]}, ${h.date}\n${h.url}`;
   return `${head}\n${h.text}${h.truncated ? '\n[excerpt; call get_post for the full text]' : ''}`;
 }
 
 function buildServer(): McpServer {
-  const server = new McpServer({ name: 'scripting-news', version: '0.1.0' });
+  const server = new McpServer({
+    name: 'davemcp',
+    title: 'Dave Winer', // the display name clients may suggest for the connector
+    version: '0.2.0',
+    description: "Search Dave Winer's blog Scripting News and his this.how site.",
+    websiteUrl: 'https://davemcp.geekity.com/',
+  });
 
   server.registerTool(
-    'search_scripting_news',
+    'search_dave_winer',
     {
-      title: 'Search Scripting News',
+      title: "Search Dave Winer's writing",
       description:
-        "Search Dave Winer's blog Scripting News (scripting.com), May 2017 to the latest archived month. " +
-        'Hybrid semantic + keyword search. Returns posts with date and permalink. Cite permalinks when using results.',
+        "Search Dave Winer's writing: his blog Scripting News (scripting.com, May 2017 to the latest archived month) " +
+        'and this.how, his site of docs, histories and how-tos about outliners, RSS, podcasting, blogging and his software. ' +
+        'Hybrid semantic + keyword search. Returns posts and documents with source, date and permalink. Cite permalinks when using results.',
       inputSchema: {
         query: z.string().min(1).describe('What to look for, in natural language or keywords'),
         limit: z.number().int().min(1).max(25).default(8),
         after: DATE.optional().describe('Only posts on or after this date'),
         before: DATE.optional().describe('Only posts on or before this date'),
+        source: z.enum(SOURCES).optional().describe('Limit to one source; omit to search both'),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -51,14 +73,14 @@ function buildServer(): McpServer {
   server.registerTool(
     'get_post',
     {
-      title: 'Get a Scripting News post',
-      description: 'Full text of one post, by the scripting.com permalink returned from search.',
+      title: 'Get a post or document',
+      description: 'Full text of one Scripting News post or this.how document, by the permalink returned from search.',
       inputSchema: { url: z.string().url() },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ url }) => {
-      const p = getPost(db, url.replace(/^https:/, 'http:').replace(/\?.*$/, ''));
-      return text(p ? `${p.title ?? '(untitled)'} — ${p.date}\n${p.url}\n\n${p.body}` : `No post at ${url}`);
+      const p = getPost(db, canonicalUrl(url));
+      return text(p ? `${p.title ?? '(untitled)'} — ${LABEL[p.source]}, ${p.date}\n${p.url}\n\n${p.body}` : `No post at ${url}`);
     },
   );
 
@@ -66,7 +88,7 @@ function buildServer(): McpServer {
     'get_day',
     {
       title: 'Get a day of Scripting News',
-      description: 'Every post Dave Winer published on one day, in order.',
+      description: 'Every post Dave Winer published on Scripting News on one day, in order.',
       inputSchema: { date: DATE },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -80,17 +102,29 @@ function buildServer(): McpServer {
   return server;
 }
 
-const stats = db.prepare('select count(*) n, min(date) first, max(date) last from posts').get() as { n: number; first: string; last: string };
+const stats = db
+  .prepare("select count(*) n, min(date) first, max(date) last from posts where source = 'scripting-news'")
+  .get() as { n: number; first: string; last: string };
+const docs = (db.prepare("select count(*) n from posts where source = 'this.how'").get() as { n: number }).n;
 const monthYear = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const HOME = readFileSync(new URL('./home.html', import.meta.url), 'utf8')
   .replace('{{posts}}', stats.n.toLocaleString('en-US'))
   .replace('{{first}}', monthYear(stats.first))
-  .replace('{{last}}', monthYear(stats.last));
+  .replace('{{last}}', monthYear(stats.last))
+  .replace('{{docs}}', docs.toLocaleString('en-US'));
+
+async function homePage(params: URLSearchParams): Promise<string> {
+  const { q, source } = parseQuery(params);
+  const hits = q ? await search(db, embedder, { query: q, limit: 10, source }) : [];
+  return HOME.replace('{{search}}', searchForm(q, source) + renderResults(q, hits));
+}
 
 createServer(async (req, res) => {
-  const path = new URL(req.url ?? '/', 'http://x').pathname;
+  const url = new URL(req.url ?? '/', 'http://x');
+  const path = url.pathname;
   if (path === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(req.method === 'HEAD' ? undefined : HOME);
+    const html = await homePage(url.searchParams);
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(req.method === 'HEAD' ? undefined : html);
     return;
   }
   if (path === '/health') {
@@ -119,4 +153,4 @@ createServer(async (req, res) => {
     console.error(err);
     if (!res.headersSent) res.writeHead(500).end();
   }
-}).listen(PORT, () => console.log(`scripting-news MCP on :${PORT}/mcp (${embedder.model})`));
+}).listen(PORT, () => console.log(`davemcp on :${PORT}/mcp (${embedder.model})`));

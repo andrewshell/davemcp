@@ -2,8 +2,8 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>davemcp: search Scripting News from Claude</title>
-<meta name="description" content="An MCP server that lets Claude search Dave Winer's blog, Scripting News, and cite the posts it finds.">
+<title>Dave Winer · search his writing from Claude</title>
+<meta name="description" content="An MCP server that lets Claude search Dave Winer's blog, Scripting News, and his this.how site, and cite what it finds.">
 <style>
   :root { color-scheme: light dark; --bg: #fff; --fg: #1a1a1a; --muted: #555; --code: #f2f2f2; --link: #0645ad; }
   @media (prefers-color-scheme: dark) { :root { --bg: #161616; --fg: #e8e8e8; --muted: #b5b5b5; --code: #2a2a2a; --link: #8ab4f8; } }
@@ -20,15 +20,30 @@
   dt { font-weight: 600; margin-top: .8rem; }
   dd { margin-left: 0; }
   footer { margin-top: 3rem; color: var(--muted); font-size: .9em; }
+  .search { display: flex; flex-wrap: wrap; gap: .5rem; margin: 2rem 0 1rem; }
+  .search input, .search select, .search button { font: inherit; padding: .5rem .7rem; border: 1px solid var(--muted); border-radius: 6px; background: var(--bg); color: var(--fg); }
+  .search input { flex: 1 1 16rem; }
+  .search button { background: var(--link); border-color: var(--link); color: var(--bg); font-weight: 600; cursor: pointer; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .meta { color: var(--muted); font-size: .9em; margin: .2rem 0 .6rem; }
+  .results article { border-top: 1px solid var(--code); padding: 1rem 0 .4rem; }
+  .results h3 { margin: 0; font-size: 1.15em; }
+  .results article p { margin: .4rem 0; overflow-wrap: anywhere; }
 </style>
 
-<h1>davemcp</h1>
-<p class="lede">Search Dave Winer's blog from inside Claude.</p>
+<h1>Dave Winer</h1>
+<p class="lede">Search his writing from inside Claude.</p>
 
 <p><a href="https://en.wikipedia.org/wiki/Dave_Winer">Dave Winer</a> has written
 <a href="http://scripting.com">Scripting News</a>, one of the oldest blogs on the web, since 1994.
-This server lets Claude search {{posts}} of his posts, from {{first}} to {{last}}, and quote them with links back to scripting.com.
+He also keeps <a href="http://this.how/">this.how</a>, a site of docs, histories and how-tos about outliners, RSS, podcasting, blogging and the software he builds.</p>
+
+<p>This server lets Claude search both: {{posts}} blog posts from {{first}} to {{last}}, and {{docs}} this.how documents.
+Claude quotes what it finds with links back to the original pages.
 Ask Claude what Dave thinks about RSS, outliners, podcasting or the open web, and it answers from what he actually wrote.</p>
+
+<p>You can also search here, to see what Claude would find.</p>
+{{search}}
 
 <h2>New to this?</h2>
 <dl>
@@ -39,7 +54,7 @@ Ask Claude what Dave thinks about RSS, outliners, podcasting or the open web, an
     <a href="https://modelcontextprotocol.io/docs/getting-started/intro">MCP introduction</a>.</dd>
   <dt>RAG (retrieval-augmented generation)</dt>
   <dd>Instead of relying on what a model remembers from training, the assistant first looks up relevant documents, then writes its answer from them.
-    Here Claude searches the archive, reads the matching posts, and cites them.
+    Here Claude searches Dave's writing, reads the matching posts, and cites them.
     <a href="https://en.wikipedia.org/wiki/Retrieval-augmented_generation">Wikipedia explains it in more depth</a>.</dd>
   <dt>Connector</dt>
   <dd>What Claude calls an MCP server you add to your account.
@@ -57,10 +72,10 @@ Ask Claude what Dave thinks about RSS, outliners, podcasting or the open web, an
   <li>Open <a href="https://claude.ai/customize/connectors">claude.ai/customize/connectors</a>.</li>
   <li>Click <b>+ Add</b>, then <b>Add custom connector</b>.</li>
   <li>Paste <code>https://davemcp.geekity.com/mcp</code> and click <b>Continue</b>.</li>
-  <li>Give it a name you'll recognize, such as <i>Scripting News</i>.</li>
+  <li>Check the name. Claude may suggest one based on the web address; change it to <i>Dave Winer</i>.</li>
   <li>Under <b>Sign-in method</b>, choose <b>No sign-in</b>.</li>
   <li>Click <b>Add</b>.</li>
-  <li>Start a new chat, click the <b>+</b> button at the lower left, choose <b>Connectors</b>, and make sure <i>Scripting News</i> is switched on.</li>
+  <li>Start a new chat, click the <b>+</b> button at the lower left, choose <b>Connectors</b>, and make sure <i>Dave Winer</i> is switched on.</li>
 </ol>
 <p>Free accounts can add one custom connector.</p>
 
@@ -74,9 +89,9 @@ Ask Claude what Dave thinks about RSS, outliners, podcasting or the open web, an
 <h3>Claude Code</h3>
 <ol>
   <li>In a terminal, run:
-    <pre>claude mcp add --transport http scripting-news \
+    <pre>claude mcp add --transport http dave-winer \
   https://davemcp.geekity.com/mcp</pre></li>
-  <li>Start <code>claude</code> and run <code>/mcp</code> to confirm <i>scripting-news</i> is connected.</li>
+  <li>Start <code>claude</code> and run <code>/mcp</code> to confirm <i>dave-winer</i> is connected.</li>
 </ol>
 <p>The <a href="https://code.claude.com/docs/en/mcp">Claude Code MCP docs</a> cover scopes and other options.</p>
 
@@ -89,32 +104,34 @@ Ask Claude what Dave thinks about RSS, outliners, podcasting or the open web, an
   <li>What has Dave said about Bluesky and whether it's "billionaire-proof"?</li>
   <li>What is textcasting, in Dave's words?</li>
   <li>What did Dave write on March 31, 2024?</li>
+  <li>How did Frontier get started? (from this.how)</li>
   <li>How have Dave's views on Mastodon changed since 2022?</li>
 </ul>
-<p>If Claude answers from memory instead, say "search Scripting News" in your question.</p>
+<p>If Claude answers from memory instead, say "search Dave's writing" in your question.</p>
 
 <h2>What Claude can do with it</h2>
 <dl>
-  <dt><code>search_scripting_news</code></dt>
-  <dd>Finds posts by meaning and by keyword, optionally between two dates. Returns each post's date, permalink and text.</dd>
+  <dt><code>search_dave_winer</code></dt>
+  <dd>Finds posts and documents by meaning and by keyword, optionally between two dates or in just one source. Returns each result's source, date, permalink and text.</dd>
   <dt><code>get_post</code></dt>
-  <dd>Reads one post in full from its scripting.com permalink.</dd>
+  <dd>Reads one blog post or this.how document in full from its permalink.</dd>
   <dt><code>get_day</code></dt>
-  <dd>Reads everything Dave posted on one day.</dd>
+  <dd>Reads everything Dave posted on Scripting News on one day.</dd>
 </dl>
 
 <h2>How it works</h2>
 <ol>
   <li>Dave archives each month of his blog as an <a href="https://en.wikipedia.org/wiki/OPML">OPML</a> outline in
     <a href="https://github.com/scripting/Scripting-News/tree/master/blog/opml">scripting/Scripting-News</a> on GitHub.</li>
-  <li>Those outlines are parsed into posts, and long posts are split into passages.</li>
+  <li>this.how isn't in git, so its outlines are collected by following links from its <a href="http://this.how/">index page</a>. Link lists and test outlines are left out.</li>
+  <li>Those outlines are parsed into posts and documents, and long ones are split into passages.</li>
   <li>Each passage is turned into an embedding, a list of numbers that captures its meaning, by
     <a href="https://huggingface.co/BAAI/bge-small-en-v1.5">bge-small-en-v1.5</a>, a small open model that runs on an ordinary CPU.</li>
   <li>Posts, a keyword index and the embeddings live in one SQLite file, searched with
     <a href="https://github.com/asg017/sqlite-vec">sqlite-vec</a> and SQLite's full-text search.</li>
   <li>When Claude asks a question, both searches run and their results are merged, so a query matches by meaning and by exact words.</li>
 </ol>
-<p>The archive on GitHub starts in May 2017, so earlier years of Scripting News aren't included yet. It's refreshed after Dave archives each month.</p>
+<p>The blog archive on GitHub starts in May 2017, so earlier years of Scripting News aren't included yet. Both sources are refreshed after Dave archives each month.</p>
 
 <footer>
   <p>An independent experiment, not affiliated with Dave Winer. The writing is his; read it at <a href="http://scripting.com">scripting.com</a>.

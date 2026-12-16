@@ -3,13 +3,27 @@ import { getLoadablePath } from 'sqlite-vec';
 
 export const DB_PATH = process.env.DB_PATH ?? 'scripting-news.db';
 
+// Bump when the tables below change shape; ingest then rebuilds from scratch.
+const SCHEMA = '2';
+
 export function openDb(path = DB_PATH): DatabaseSync {
   const db = new DatabaseSync(path, { allowExtension: true });
   db.loadExtension(getLoadablePath());
   db.exec(`
     pragma journal_mode = wal;
     create table if not exists meta(key text primary key, value text not null);
+  `);
+  if (getMeta(db, 'schema') !== SCHEMA) {
+    db.exec(`
+      drop table if exists posts; drop table if exists chunks;
+      drop table if exists chunks_fts; drop table if exists chunks_vec;
+      delete from meta;
+    `);
+    setMeta(db, 'schema', SCHEMA);
+  }
+  db.exec(`
     create table if not exists posts(
+      source text not null,
       url text primary key,
       date text not null,
       created text not null,
@@ -43,7 +57,8 @@ export function setMeta(db: DatabaseSync, key: string, value: string): void {
 export function ensureVecTable(db: DatabaseSync, dims: number): void {
   db.exec(`create virtual table if not exists chunks_vec using vec0(
     embedding float[${dims}] distance_metric=cosine,
-    date text
+    date text,
+    source text
   )`);
 }
 

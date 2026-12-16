@@ -1,4 +1,5 @@
-// Usage: node src/ingest.ts <path to Scripting-News/blog/opml>
+// Usage: node src/ingest.ts   (after npm run fetch)
+// Indexes Scripting News (data/Scripting-News/blog/opml) and this.how (data/this.how).
 // Idempotent: rerun after pulling the archive and only new or changed chunks get embedded.
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -6,6 +7,10 @@ import { join } from 'node:path';
 import { ensureVecTable, getMeta, openDb, setMeta, vecBlob } from './db.ts';
 import { loadEmbedder } from './embed.ts';
 import { parseMonth, type Post } from './parse.ts';
+import { loadThisHow } from './thishow.ts';
+
+const SCRIPTING_NEWS = 'data/Scripting-News/blog/opml';
+const THIS_HOW = 'data/this.how';
 
 const MAX_CHUNK = 1500;
 const BATCH = 32;
@@ -15,7 +20,7 @@ const stripLinkUrls = (s: string) => s.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
 
 type Chunk = { url: string; seq: number; text: string; hash: string };
 
-function loadPosts(root: string): Post[] {
+function loadScriptingNews(root: string): Post[] {
   const byUrl = new Map<string, Post>();
   for (const year of readdirSync(root).filter((d) => /^\d{4}$/.test(d)).sort()) {
     for (const file of readdirSync(join(root, year)).filter((f) => /^\d{2}\.opml$/.test(f)).sort()) {
@@ -49,14 +54,8 @@ function chunkPost(post: Post): Chunk[] {
   });
 }
 
-const root = process.argv[2];
-if (!root) {
-  console.error('usage: node src/ingest.ts <Scripting-News/blog/opml>');
-  process.exit(1);
-}
-
 const db = openDb();
-const posts = loadPosts(root);
+const posts = [...loadScriptingNews(SCRIPTING_NEWS), ...loadThisHow(THIS_HOW)];
 const chunks = posts.flatMap(chunkPost);
 const embedder = await loadEmbedder();
 
@@ -68,8 +67,8 @@ ensureVecTable(db, embedder.dims);
 
 db.exec('begin');
 db.exec('delete from posts');
-const insPost = db.prepare('insert into posts(url, date, created, title, body) values (?, ?, ?, ?, ?)');
-for (const p of posts) insPost.run(p.url, p.date, p.created, p.title, p.body);
+const insPost = db.prepare('insert into posts(source, url, date, created, title, body) values (?, ?, ?, ?, ?, ?)');
+for (const p of posts) insPost.run(p.source, p.url, p.date, p.created, p.title, p.body);
 
 const wanted = new Set(chunks.map((c) => c.hash));
 const existing = db.prepare('select id, hash from chunks').all() as { id: number; hash: string }[];
@@ -95,24 +94,26 @@ for (const c of chunks) {
   added++;
 }
 db.exec('commit');
-console.log(`posts ${posts.length}, chunks ${chunks.length} (+${added} -${removed})`);
+const counts = Object.entries(Object.groupBy(posts, (p) => p.source)).map(([k, v]) => `${k} ${v!.length}`);
+console.log(`posts ${posts.length} (${counts.join(', ')}), chunks ${chunks.length} (+${added} -${removed})`);
 
 const embedded = new Set((db.prepare('select rowid from chunks_vec').all() as { rowid: number }[]).map((r) => r.rowid));
 const todo = (
-  db.prepare('select c.id, c.text, p.date from chunks c join posts p on p.url = c.url order by c.id').all() as {
+  db.prepare('select c.id, c.text, p.date, p.source from chunks c join posts p on p.url = c.url order by c.id').all() as {
     id: number;
     text: string;
     date: string;
+    source: string;
   }[]
 ).filter((r) => !embedded.has(r.id));
 
-const insVec = db.prepare('insert into chunks_vec(rowid, embedding, date) values (?, ?, ?)');
+const insVec = db.prepare('insert into chunks_vec(rowid, embedding, date, source) values (?, ?, ?, ?)');
 const start = Date.now();
 for (let i = 0; i < todo.length; i += BATCH) {
   const batch = todo.slice(i, i + BATCH);
   const vecs = await embedder.passages(batch.map((r) => stripLinkUrls(r.text)));
   db.exec('begin');
-  batch.forEach((r, j) => insVec.run(BigInt(r.id), vecBlob(vecs[j]), r.date));
+  batch.forEach((r, j) => insVec.run(BigInt(r.id), vecBlob(vecs[j]), r.date, r.source));
   db.exec('commit');
   if ((i / BATCH) % 25 === 0) {
     const done = i + batch.length;
