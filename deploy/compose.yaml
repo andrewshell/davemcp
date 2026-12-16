@@ -1,0 +1,11 @@
+# Dockge stack for /opt/stacks/davemcp/compose.yaml on web01.
+# scripts/deploy.sh loads the image over SSH and rewrites the image line.
+services:
+  davemcp:
+    image: davemcp:unset
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    mem_limit: 512m
+    ports:
+      - 127.0.0.1:8790:3000

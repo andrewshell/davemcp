@@ -39,7 +39,15 @@ docker build --platform linux/amd64 -t davemcp .
 docker run -p 3000:3000 davemcp
 ```
 
-To use it from claude.ai or Claude Desktop, deploy the container behind HTTPS and add the `https://…/mcp` URL as a custom connector with no authentication.
+## Deployment
+
+A public instance runs at `https://davemcp.geekity.com/mcp`. In claude.ai or Claude Desktop, add it under Settings, Connectors, Add custom connector, with no authentication. In Claude Code:
+
+```sh
+claude mcp add --transport http scripting-news https://davemcp.geekity.com/mcp
+```
+
+`scripts/deploy.sh` builds the image, loads it on web01 over SSH (`docker save | docker load`, no registry), and restarts the Dockge stack in `/opt/stacks/davemcp` from `deploy/compose.yaml`. Caddy proxies `davemcp.geekity.com` to `127.0.0.1:8790`.
 
 ## Update
 
@@ -47,4 +55,4 @@ To use it from claude.ai or Claude Desktop, deploy the container behind HTTPS an
 npm run fetch && npm run ingest
 ```
 
-Then rebuild the image.
+Then run `scripts/deploy.sh`.
