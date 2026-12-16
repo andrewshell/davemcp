@@ -41,7 +41,7 @@ docker run -p 3000:3000 davemcp
 
 ## Deployment
 
-A public instance runs at `https://davemcp.geekity.com/mcp`. In claude.ai or Claude Desktop, add it under Settings, Connectors, Add custom connector, with no authentication. In Claude Code:
+A public instance runs at `https://davemcp.geekity.com/mcp`. The landing page at https://davemcp.geekity.com/ (`src/home.html`) has step-by-step setup for claude.ai, Claude Desktop and Claude Code. In Claude Code:
 
 ```sh
 claude mcp add --transport http scripting-news https://davemcp.geekity.com/mcp

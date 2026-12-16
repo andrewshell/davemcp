@@ -1,5 +1,6 @@
 // Stateless MCP server over Streamable HTTP. No sessions and no auth: each POST /mcp
 // gets a fresh McpServer + transport, sharing one read-only database and embedder.
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -79,23 +80,12 @@ function buildServer(): McpServer {
   return server;
 }
 
-const HOME = `<!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>davemcp</title>
-<style>body{font:17px/1.5 system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem}code,pre{background:#f3f3f3;border-radius:4px;padding:.1em .3em}pre{padding:.8em;overflow-x:auto}</style>
-<h1>davemcp</h1>
-<p>An <a href="https://modelcontextprotocol.io">MCP</a> server that searches Dave Winer's blog,
-<a href="http://scripting.com">Scripting News</a>, from May 2017 on, so Claude can bring in what Dave wrote, with permalinks.</p>
-<p>This page is for people. Clients connect to <code>/mcp</code> with POST; no authentication.</p>
-<h2>Connect</h2>
-<p><b>claude.ai or Claude Desktop:</b> Settings, Connectors, Add custom connector, with this URL:</p>
-<pre>https://davemcp.geekity.com/mcp</pre>
-<p><b>Claude Code:</b></p>
-<pre>claude mcp add --transport http scripting-news https://davemcp.geekity.com/mcp</pre>
-<p>Tools: <code>search_scripting_news</code>, <code>get_post</code>, <code>get_day</code>.
-Source: <a href="https://github.com/andrewshell/davemcp">github.com/andrewshell/davemcp</a>.</p>
-`;
+const stats = db.prepare('select count(*) n, min(date) first, max(date) last from posts').get() as { n: number; first: string; last: string };
+const monthYear = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const HOME = readFileSync(new URL('./home.html', import.meta.url), 'utf8')
+  .replace('{{posts}}', stats.n.toLocaleString('en-US'))
+  .replace('{{first}}', monthYear(stats.first))
+  .replace('{{last}}', monthYear(stats.last));
 
 createServer(async (req, res) => {
   const path = new URL(req.url ?? '/', 'http://x').pathname;
