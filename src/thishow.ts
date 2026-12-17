@@ -6,6 +6,7 @@ import { dirname, join, relative } from 'node:path';
 import { htmlToText, paragraphs, str, xml, type Node, type Post } from './parse.ts';
 
 const ORIGIN = 'http://this.how';
+const INDEX = 'index.opml';
 
 // Not prose: link directories and outliner test fixtures.
 const SKIP = new Set(['radioWeblogsPages/index.opml', 'testing/atts.opml', 'states/states.opml', 'ai/outliner/states.opml']);
@@ -33,25 +34,31 @@ function* outlineNodes(nodes: Node[] | undefined): Generator<Node> {
   }
 }
 
-export async function crawl(outDir: string): Promise<{ saved: number; failed: string[] }> {
-  const queue = ['index.opml'];
+export type Page = { path: string; opml: string };
+
+// Breadth-first from the index outline. Paths in `skip` aren't fetched or followed; the index always is,
+// so a crawl that skips everything already indexed still discovers pages linked from it.
+export async function crawl({ skip = new Set<string>() } = {}): Promise<{ pages: Page[]; failed: string[] }> {
+  const queue = [INDEX];
   const seen = new Set<string>();
+  const pages: Page[] = [];
   const failed: string[] = [];
-  rmSync(outDir, { recursive: true, force: true }); // pages removed from the site drop out of the index
   while (queue.length) {
     const path = queue.shift()!;
     if (seen.has(path)) continue;
     seen.add(path);
-    const res = await fetch(`${ORIGIN}/${encodeURI(path)}?format=opml`, { headers: { 'user-agent': 'davemcp-indexer' } });
-    const body = res.ok ? await res.text() : '';
-    const doc = body.includes('<opml') ? xml.parse(body)?.opml : undefined;
+    if (path !== INDEX && skip.has(path)) continue;
+    const res = await fetch(`${ORIGIN}/${encodeURI(path)}?format=opml`, {
+      headers: { 'user-agent': 'davemcp-indexer' },
+      signal: AbortSignal.timeout(30_000),
+    });
+    const opml = res.ok ? await res.text() : '';
+    const doc = opml.includes('<opml') ? xml.parse(opml)?.opml : undefined;
     if (!doc?.body) {
-      failed.push(`${path} (${res.status})`);
+      failed.push(path);
       continue;
     }
-    const file = join(outDir, path);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, body);
+    pages.push({ path, opml });
     for (const n of outlineNodes(doc.body.outline)) {
       const hrefs = [str(n, 'url'), ...[...(str(n, 'text') ?? '').matchAll(/href="([^"]+)"/g)].map((m) => m[1])];
       for (const href of hrefs) {
@@ -61,7 +68,13 @@ export async function crawl(outDir: string): Promise<{ saved: number; failed: st
     }
     await new Promise((r) => setTimeout(r, 300));
   }
-  return { saved: seen.size - failed.length, failed };
+  return { pages, failed };
+}
+
+// The outline path behind an indexed this.how URL; the inverse of the url in parseDoc.
+export function pathOf(url: string): string {
+  const path = url.slice(ORIGIN.length + 1);
+  return path === '' || path.endsWith('/') ? `${path}index.opml` : path;
 }
 
 function isoDay(raw: string | undefined): { date: string; created: string } | null {
@@ -90,25 +103,35 @@ export function parseDoc(opml: string, path: string): Post | null {
   return { source: 'this.how', url, ...when, title, body: lines.join('\n\n') };
 }
 
-export function loadThisHow(root: string): Post[] {
+// Every saved page, parsed: posts to index, and the paths deliberately left out.
+export function loadThisHow(root: string): { posts: Post[]; ignored: string[] } {
   const posts: Post[] = [];
+  const ignored: string[] = [];
   const walk = (dir: string) => {
     for (const name of readdirSync(dir).sort()) {
       const full = join(dir, name);
       if (statSync(full).isDirectory()) walk(full);
       else if (name.endsWith('.opml')) {
-        const post = parseDoc(readFileSync(full, 'utf8'), relative(root, full));
+        const path = relative(root, full);
+        const post = parseDoc(readFileSync(full, 'utf8'), path);
         if (post) posts.push(post);
+        else ignored.push(path);
       }
     }
   };
   walk(root);
-  return posts;
+  return { posts, ignored };
 }
 
 if (import.meta.main) {
   const out = process.argv[2] ?? 'data/this.how';
-  const { saved, failed } = await crawl(out);
-  console.log(`this.how: saved ${saved} outlines to ${out}`);
+  const { pages, failed } = await crawl();
+  if (pages.length === 0) throw new Error('this.how: nothing fetched; kept the saved copy');
+  rmSync(out, { recursive: true, force: true }); // pages removed from the site drop out of the index
+  for (const { path, opml } of pages) {
+    mkdirSync(dirname(join(out, path)), { recursive: true });
+    writeFileSync(join(out, path), opml);
+  }
+  console.log(`this.how: saved ${pages.length} outlines to ${out}`);
   if (failed.length) console.log(`not outlines or missing: ${failed.join(', ')}`);
 }

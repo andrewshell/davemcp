@@ -10,8 +10,7 @@ import { loadEmbedder } from './embed.ts';
 import { SOURCES } from './parse.ts';
 import { getDay, getPost, search, type Hit } from './search.ts';
 import { parseQuery, renderResults, searchForm } from './web.ts';
-import { fetchLive } from './live.ts';
-import { sync } from './sync.ts';
+import { refreshBlog, refreshThisHow } from './refresh.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const db = openDb();
@@ -163,27 +162,20 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, () => console.log(`davemcp on :${PORT}/mcp (${embedder.model})`));
 
-// The git archive gains a month only after it ends; the live outline keeps the index current.
 const REFRESH_HOURS = Number(process.env.REFRESH_HOURS ?? 24);
 let refreshing = false;
 
 async function refresh(): Promise<void> {
   if (refreshing) return;
   refreshing = true;
-  try {
-    const { months } = await fetchLive();
-    const indexed = db.prepare("select count(*) n from posts where source = 'scripting-news' and date like ?");
-    // An empty month that's already indexed is more likely a bad fetch than Dave deleting everything.
-    const batches = months
-      .filter((m) => m.posts.length > 0 || (indexed.get(`${m.month}-%`) as { n: number }).n === 0)
-      .map((m) => ({ scope: { source: 'scripting-news' as const, month: m.month }, modified: m.modified, posts: m.posts }));
-    const r = await sync(db, embedder, batches);
-    console.log(`refresh: ${months.map((m) => `${m.month}=${m.posts.length}`).join(' ')}`, JSON.stringify(r));
-  } catch (err) {
-    console.error(`refresh failed: ${(err as Error).message}`);
-  } finally {
-    refreshing = false;
+  for (const job of [refreshBlog, refreshThisHow]) {
+    try {
+      console.log(`refresh ${await job(db, embedder)}`);
+    } catch (err) {
+      console.error(`refresh failed: ${(err as Error).message}`);
+    }
   }
+  refreshing = false;
 }
 
 if (REFRESH_HOURS > 0) {

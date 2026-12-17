@@ -6,7 +6,8 @@ import { ensureVecTable, getMeta, setMeta, vecBlob } from './db.ts';
 import type { Embedder } from './embed.ts';
 import type { Post, Source } from './parse.ts';
 
-export type Scope = { source: Source; month?: string }; // month: YYYY-MM
+// What a batch replaces: a whole source, a month of the blog (YYYY-MM), or a single post or page.
+export type Scope = { source: Source; month?: string; url?: string };
 export type Batch = { scope: Scope; modified?: string; posts: Post[] };
 
 const MAX_CHUNK = 1500;
@@ -36,12 +37,12 @@ function chunkPost(post: Post): Chunk[] {
   });
 }
 
-const scopeKey = (s: Scope) => `modified:${s.source}:${s.month ?? '*'}`;
+const scopeKey = (s: Scope) => `modified:${s.source}:${s.url ?? s.month ?? '*'}`;
 
 function scopeWhere(s: Scope): { sql: string; params: string[] } {
-  return s.month
-    ? { sql: 'p.source = ? and p.date like ?', params: [s.source, `${s.month}-%`] }
-    : { sql: 'p.source = ?', params: [s.source] };
+  if (s.url) return { sql: 'p.source = ? and p.url = ?', params: [s.source, s.url] };
+  if (s.month) return { sql: 'p.source = ? and p.date like ?', params: [s.source, `${s.month}-%`] };
+  return { sql: 'p.source = ?', params: [s.source] };
 }
 
 export type SyncResult = { scopes: number; skipped: number; posts: number; added: number; removed: number; embedded: number };
