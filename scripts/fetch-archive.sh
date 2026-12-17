@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fetch both sources into data/: the Scripting News OPML archive (git) and this.how (crawled).
+# Fetch everything into data/: the Scripting News OPML archive (git), the live blog outline, and this.how (crawled).
 set -eu
 dir=data/Scripting-News
 if [ -d "$dir/.git" ]; then
@@ -9,3 +9,4 @@ else
   git -C "$dir" sparse-checkout set blog/opml
 fi
 node src/thishow.ts data/this.how
+node src/live.ts data/live/blog.opml

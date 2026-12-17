@@ -1,7 +1,7 @@
 // Usage: node src/check-permalinks.ts 2017/05 2017/06 ...
 // Fetches each day page and story page and reports permalinks that don't resolve on scripting.com.
 import { readFileSync } from 'node:fs';
-import { parseMonth } from './parse.ts';
+import { parseBlog } from './parse.ts';
 
 const root = 'data/Scripting-News/blog/opml';
 const anchorsByPage = new Map<string, Set<string>>();
@@ -17,8 +17,7 @@ async function resolves(url: string): Promise<boolean> {
 }
 
 for (const month of process.argv.slice(2)) {
-  const [y, m] = month.split('/').map(Number);
-  const posts = parseMonth(readFileSync(`${root}/${month}.opml`, 'utf8'), y, m);
+  const posts = parseBlog(readFileSync(`${root}/${month}.opml`, 'utf8')).flatMap((m) => m.posts);
   const broken = [];
   for (const p of posts) if (!(await resolves(p.url))) broken.push(p.url);
   console.log(`${month}: ${posts.length - broken.length}/${posts.length} resolve`);

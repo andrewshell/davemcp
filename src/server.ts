@@ -10,6 +10,8 @@ import { loadEmbedder } from './embed.ts';
 import { SOURCES } from './parse.ts';
 import { getDay, getPost, search, type Hit } from './search.ts';
 import { parseQuery, renderResults, searchForm } from './web.ts';
+import { fetchLive } from './live.ts';
+import { sync } from './sync.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const db = openDb();
@@ -102,21 +104,27 @@ function buildServer(): McpServer {
   return server;
 }
 
-const stats = db
-  .prepare("select count(*) n, min(date) first, max(date) last from posts where source = 'scripting-news'")
-  .get() as { n: number; first: string; last: string };
-const docs = (db.prepare("select count(*) n from posts where source = 'this.how'").get() as { n: number }).n;
+const TEMPLATE = readFileSync(new URL('./home.html', import.meta.url), 'utf8');
 const monthYear = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const HOME = readFileSync(new URL('./home.html', import.meta.url), 'utf8')
-  .replace('{{posts}}', stats.n.toLocaleString('en-US'))
-  .replace('{{first}}', monthYear(stats.first))
-  .replace('{{last}}', monthYear(stats.last))
-  .replace('{{docs}}', docs.toLocaleString('en-US'));
+
+// Counts change with each refresh, so they're read per request; they're cheap.
+function fillTemplate(): string {
+  const blog = db
+    .prepare("select count(*) n, min(date) first, max(date) last from posts where source = 'scripting-news'")
+    .get() as { n: number; first: string; last: string };
+  const docs = (db.prepare("select count(*) n from posts where source = 'this.how'").get() as { n: number }).n;
+  const synced = getMeta(db, 'synced_at');
+  return TEMPLATE.replace('{{posts}}', blog.n.toLocaleString('en-US'))
+    .replace('{{first}}', monthYear(blog.first))
+    .replace('{{last}}', new Date(`${blog.last}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }))
+    .replace('{{docs}}', docs.toLocaleString('en-US'))
+    .replace('{{updated}}', synced ? new Date(synced).toUTCString().replace(' GMT', ' UTC') : 'not yet');
+}
 
 async function homePage(params: URLSearchParams): Promise<string> {
   const { q, source } = parseQuery(params);
   const hits = q ? await search(db, embedder, { query: q, limit: 10, source }) : [];
-  return HOME.replace('{{search}}', searchForm(q, source) + renderResults(q, hits));
+  return fillTemplate().replace('{{search}}', searchForm(q, source) + renderResults(q, hits));
 }
 
 createServer(async (req, res) => {
@@ -154,3 +162,31 @@ createServer(async (req, res) => {
     if (!res.headersSent) res.writeHead(500).end();
   }
 }).listen(PORT, () => console.log(`davemcp on :${PORT}/mcp (${embedder.model})`));
+
+// The git archive gains a month only after it ends; the live outline keeps the index current.
+const REFRESH_HOURS = Number(process.env.REFRESH_HOURS ?? 24);
+let refreshing = false;
+
+async function refresh(): Promise<void> {
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    const { months } = await fetchLive();
+    const indexed = db.prepare("select count(*) n from posts where source = 'scripting-news' and date like ?");
+    // An empty month that's already indexed is more likely a bad fetch than Dave deleting everything.
+    const batches = months
+      .filter((m) => m.posts.length > 0 || (indexed.get(`${m.month}-%`) as { n: number }).n === 0)
+      .map((m) => ({ scope: { source: 'scripting-news' as const, month: m.month }, modified: m.modified, posts: m.posts }));
+    const r = await sync(db, embedder, batches);
+    console.log(`refresh: ${months.map((m) => `${m.month}=${m.posts.length}`).join(' ')}`, JSON.stringify(r));
+  } catch (err) {
+    console.error(`refresh failed: ${(err as Error).message}`);
+  } finally {
+    refreshing = false;
+  }
+}
+
+if (REFRESH_HOURS > 0) {
+  void refresh();
+  setInterval(refresh, REFRESH_HOURS * 3_600_000).unref();
+}

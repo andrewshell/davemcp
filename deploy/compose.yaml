@@ -9,3 +9,6 @@ services:
     mem_limit: 512m
     ports:
       - 127.0.0.1:8790:3000
+    volumes:
+      # The index; the server refreshes it daily from Dave's live outline.
+      - ./state:/app/state

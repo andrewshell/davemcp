@@ -6,7 +6,8 @@ export const DB_PATH = process.env.DB_PATH ?? 'scripting-news.db';
 // Bump when the tables below change shape; ingest then rebuilds from scratch.
 const SCHEMA = '2';
 
-export function openDb(path = DB_PATH): DatabaseSync {
+// Only ingest may rebuild; the server refuses to start on a mismatch rather than wipe its index.
+export function openDb(path = DB_PATH, { rebuildOnSchemaChange = false } = {}): DatabaseSync {
   const db = new DatabaseSync(path, { allowExtension: true });
   db.loadExtension(getLoadablePath());
   db.exec(`
@@ -14,6 +15,9 @@ export function openDb(path = DB_PATH): DatabaseSync {
     create table if not exists meta(key text primary key, value text not null);
   `);
   if (getMeta(db, 'schema') !== SCHEMA) {
+    if (!rebuildOnSchemaChange) {
+      throw new Error(`${path} has schema ${getMeta(db, 'schema') ?? 'none'}, expected ${SCHEMA}: run npm run ingest and deploy with --db`);
+    }
     db.exec(`
       drop table if exists posts; drop table if exists chunks;
       drop table if exists chunks_fts; drop table if exists chunks_vec;

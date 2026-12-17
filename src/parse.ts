@@ -100,39 +100,59 @@ export function permalink(date: string, created: Date, titled: boolean): string 
   return `http://scripting.com/${day}.html#a${anchor(created, era.anchor)}`;
 }
 
-export function parseMonth(opml: string, year: number, month: number): Post[] {
-  const body: Node = xml.parse(opml).opml.body;
-  const mm = String(month).padStart(2, '0');
-  const posts: Post[] = [];
-  for (const monthNode of body.outline ?? []) {
-    for (const day of monthNode.outline ?? []) {
-      const dayNum = Number(/(\d+)\s*$/.exec(str(day, 'text') ?? '')?.[1]);
-      if (!dayNum) continue;
-      const dd = String(dayNum).padStart(2, '0');
-      const date = `${year}-${mm}-${dd}`;
-      for (const node of day.outline ?? []) {
-        const createdRaw = str(node, 'created');
-        const created = createdRaw ? new Date(createdRaw) : null;
-        if (!created || Number.isNaN(created.getTime())) continue;
-        const head = htmlToText(str(node, 'text') ?? '');
-        const kids = node.outline ?? [];
-        let title: string | null;
-        let url: string;
-        const lines: string[] = [];
-        if (kids.length > 0) {
-          title = head || null;
-          url = permalink(date, created, true);
-          paragraphs(kids, 0, lines);
-          if (lines.length === 0 && title) lines.push(title); // image-only posts: the title is all the text there is
-        } else {
-          title = null;
-          url = permalink(date, created, false);
-          if (head) lines.push(head);
-        }
-        if (lines.length === 0) continue;
-        posts.push({ source: 'scripting-news', url, date, created: created.toISOString(), title, body: lines.join('\n\n') });
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+// A month of the blog: the unit the index is updated by.
+export type BlogMonth = { month: string; modified: string; posts: Post[] }; // month: YYYY-MM
+
+// Reads a blog outline: a monthly archive file, or the live blog.opml, which can hold more than one month.
+// The year and month come from each month node's text, such as "December 2026".
+export function parseBlog(opml: string): BlogMonth[] {
+  const doc = xml.parse(opml).opml;
+  const modified = new Date(str(doc.head ?? {}, 'dateModified') ?? 0).toISOString();
+  const months: BlogMonth[] = [];
+  for (const monthNode of (doc.body as Node).outline ?? []) {
+    const m = /^\s*([a-z]+)\s+(\d{4})\s*$/i.exec(str(monthNode, 'text') ?? '');
+    const monthIndex = m ? MONTHS.indexOf(m[1].toLowerCase()) : -1;
+    if (!m || monthIndex < 0) continue;
+    const month = `${m[2]}-${String(monthIndex + 1).padStart(2, '0')}`;
+    months.push({ month, modified, posts: monthPosts(monthNode, month) });
+  }
+  return months;
+}
+
+function monthPosts(monthNode: Node, month: string): Post[] {
+  const byUrl = new Map<string, Post>();
+  for (const day of monthNode.outline ?? []) {
+    const dayNum = Number(/(\d+)\s*$/.exec(str(day, 'text') ?? '')?.[1]);
+    if (!dayNum) continue;
+    const date = `${month}-${String(dayNum).padStart(2, '0')}`;
+    for (const node of day.outline ?? []) {
+      const createdRaw = str(node, 'created');
+      const created = createdRaw ? new Date(createdRaw) : null;
+      if (!created || Number.isNaN(created.getTime())) continue;
+      const head = htmlToText(str(node, 'text') ?? '');
+      const kids = node.outline ?? [];
+      let title: string | null;
+      let url: string;
+      const lines: string[] = [];
+      if (kids.length > 0) {
+        title = head || null;
+        url = permalink(date, created, true);
+        paragraphs(kids, 0, lines);
+        if (lines.length === 0 && title) lines.push(title); // image-only posts: the title is all the text there is
+      } else {
+        title = null;
+        url = permalink(date, created, false);
+        if (head) lines.push(head);
       }
+      if (lines.length === 0) continue;
+      const post: Post = { source: 'scripting-news', url, date, created: created.toISOString(), title, body: lines.join('\n\n') };
+      const prior = byUrl.get(url);
+      // Two posts created in the same second share a permalink; keep both texts under it.
+      if (prior) prior.body += '\n\n' + post.body;
+      else byUrl.set(url, post);
     }
   }
-  return posts;
+  return [...byUrl.values()];
 }
