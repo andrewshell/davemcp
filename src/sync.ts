@@ -112,7 +112,9 @@ async function embedMissing(db: DatabaseSync, embedder: Embedder): Promise<numbe
       date: string;
       source: string;
     }[]
-  ).filter((r) => !embedded.has(r.id));
+  )
+    .filter((r) => !embedded.has(r.id))
+    .sort((a, b) => a.text.length - b.text.length); // a batch is padded to its longest text, so keep like with like
   const insVec = db.prepare('insert into chunks_vec(rowid, embedding, date, source) values (?, ?, ?, ?)');
   const start = Date.now();
   for (let i = 0; i < todo.length; i += BATCH) {

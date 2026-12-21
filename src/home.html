@@ -47,7 +47,7 @@
 From 1994 to 2004 he also sent out essays by email, called <a href="http://scripting.com/davenet/">DaveNet</a>.
 He also keeps <a href="http://this.how/">this.how</a>, a site of docs, histories and how-tos about outliners, RSS, podcasting, blogging and the software he builds.</p>
 
-<p>This server lets Claude search all three: {{posts}} blog posts from {{first}} to {{last}}, {{essays}} DaveNet essays, and {{docs}} this.how documents.
+<p>This server lets Claude search all three: {{posts}} blog entries from {{first}} to {{last}}, {{essays}} DaveNet essays, and {{docs}} this.how documents.
 The blog index is refreshed daily from Dave's live outline; last updated {{updated}}.
 Claude quotes what it finds with links back to the original pages.
 Ask Claude what Dave thinks about RSS, outliners, podcasting or the open web, and it answers from what he actually wrote.</p>
@@ -116,6 +116,7 @@ Ask Claude what Dave thinks about RSS, outliners, podcasting or the open web, an
   <li>What did Dave write on March 31, 2024?</li>
   <li>How did Frontier get started? (from this.how)</li>
   <li>What did Dave write about Netscape and Microsoft in the 1990s? (from DaveNet)</li>
+  <li>What did Dave write about podcasting in 2004?</li>
   <li>How have Dave's views on Mastodon changed since 2022?</li>
 </ul>
 <p>If Claude answers from memory instead, say "search Dave's writing" in your question.</p>
@@ -133,7 +134,8 @@ Ask Claude what Dave thinks about RSS, outliners, podcasting or the open web, an
 <h2>How it works</h2>
 <ol>
   <li>Dave archives each month of his blog as an <a href="https://en.wikipedia.org/wiki/OPML">OPML</a> outline in
-    <a href="https://github.com/scripting/Scripting-News/tree/master/blog/opml">scripting/Scripting-News</a> on GitHub.</li>
+    <a href="https://github.com/scripting/Scripting-News/tree/master/blog/opml">scripting/Scripting-News</a> on GitHub.
+    Older years, from 1997 to 2010 and from August 2016 to May 2017, come from <a href="https://github.com/scripting/Scripting-News/tree/master/blog/opmlOtherSources">earlier archives</a> in the same place.</li>
   <li>The DaveNet essays are web pages in the <a href="https://github.com/scripting/Scripting-News/tree/master/blog/earlyScriptingNews/davenet">same repository</a>, which Dave added in December 2026.</li>
   <li>this.how isn't in git, so its outlines are collected by following links from its <a href="http://this.how/">index page</a>. Link lists and test outlines are left out.</li>
   <li>Those outlines and pages are parsed into posts, essays and documents, and long ones are split into passages.</li>
@@ -143,7 +145,7 @@ Ask Claude what Dave thinks about RSS, outliners, podcasting or the open web, an
     <a href="https://github.com/asg017/sqlite-vec">sqlite-vec</a> and SQLite's full-text search.</li>
   <li>When Claude asks a question, both searches run and their results are merged, so a query matches by meaning and by exact words.</li>
 </ol>
-<p>The blog index starts in May 2017; apart from DaveNet, earlier years of Scripting News aren't included yet. New blog posts and new this.how pages are picked up once a day.</p>
+<p>July 2010 to July 2016 is missing, because those years aren't in Dave's archive yet. Up to May 2002 the blog is indexed a day at a time, because posts didn't have their own links then. New blog posts and new this.how pages are picked up once a day.</p>
 
 <script>
   // Progressive enhancement: a Copy button on each copyable block.

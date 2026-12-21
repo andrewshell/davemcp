@@ -46,6 +46,37 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
+const BLOCK = /<\/?(?:p|h[1-6]|ul|ol|dl|dt|dd|blockquote|center|pre|table|tr|td)\b[^>]*>|<\/li>/gi;
+
+function resolveHref(href: string, base: string): string {
+  return /^[a-z]+:/i.test(href) || !URL.canParse(href, base) ? href : new URL(href, base).href;
+}
+
+// Turns a page's HTML into plain paragraphs, with links made absolute.
+export function htmlToParagraphs(html: string, url: string): string {
+  return html
+    .replace(/<rules>.*?<\/rules>/gis, '') // outliner formatting that leaked into the page
+    .replace(/<a name="[^"]*"><\/a>/gi, '')
+    .replace(/<a href="#\d+"><img [^>]*><\/a>/gi, '') // the permalink arrow beside each heading
+    .replace(/<(https?:\/\/[^\s<>]+|[^\s<>@]+@[^\s<>]+)>/gi, '$1') // <http://...> and <name@host> are text, not tags
+    .replace(/(<a\s[^>]*?href\s*=\s*")([^"]+)"/gi, (_, before: string, href: string) => `${before}${resolveHref(href, url)}"`)
+    .replace(/\s+/g, ' ')
+    .replace(/<li\b[^>]*>/gi, '<p>- ')
+    .split(BLOCK)
+    .map(htmlToText)
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+// The older files say ISO-8859-1 but hold Windows-1252 text, while others are UTF-8 whatever they say.
+export function decodeText(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
 export function str(n: Node, key: string): string | undefined {
   const v = n[key];
   return typeof v === 'string' ? v : undefined;
@@ -112,6 +143,10 @@ export type BlogMonth = { month: string; modified: string; posts: Post[] }; // m
 // Reads a blog outline: a monthly archive file, or the live blog.opml, which can hold more than one month.
 // The year and month come from each month node's text, such as "December 2026".
 export function parseBlog(opml: string): BlogMonth[] {
+  return outlineMonths(opml, dayPosts);
+}
+
+export function outlineMonths(opml: string, readDay: (date: string, nodes: Node[]) => Post[]): BlogMonth[] {
   const doc = xml.parse(opml).opml;
   const modified = new Date(str(doc.head ?? {}, 'dateModified') ?? 0).toISOString();
   const months: BlogMonth[] = [];
@@ -120,43 +155,45 @@ export function parseBlog(opml: string): BlogMonth[] {
     const monthIndex = m ? MONTHS.indexOf(m[1].toLowerCase()) : -1;
     if (!m || monthIndex < 0) continue;
     const month = `${m[2]}-${String(monthIndex + 1).padStart(2, '0')}`;
-    months.push({ month, modified, posts: monthPosts(monthNode, month) });
+    months.push({ month, modified, posts: mergeByUrl(days(monthNode, month).flatMap((d) => readDay(d.date, d.nodes))) });
   }
   return months;
 }
 
-function monthPosts(monthNode: Node, month: string): Post[] {
-  const byUrl = new Map<string, Post>();
-  for (const day of monthNode.outline ?? []) {
+function days(monthNode: Node, month: string): { date: string; nodes: Node[] }[] {
+  return (monthNode.outline ?? []).flatMap((day) => {
     const dayNum = Number(/(\d+)\s*$/.exec(str(day, 'text') ?? '')?.[1]);
-    if (!dayNum) continue;
-    const date = `${month}-${String(dayNum).padStart(2, '0')}`;
-    for (const node of day.outline ?? []) {
-      const createdRaw = str(node, 'created');
-      const created = createdRaw ? new Date(createdRaw) : null;
-      if (!created || Number.isNaN(created.getTime())) continue;
-      const head = htmlToText(str(node, 'text') ?? '');
-      const kids = node.outline ?? [];
-      let title: string | null;
-      let url: string;
-      const lines: string[] = [];
-      if (kids.length > 0) {
-        title = head || null;
-        url = permalink(date, created, true);
-        paragraphs(kids, 0, lines);
-        if (lines.length === 0 && title) lines.push(title); // image-only posts: the title is all the text there is
-      } else {
-        title = null;
-        url = permalink(date, created, false);
-        if (head) lines.push(head);
-      }
-      if (lines.length === 0) continue;
-      const post: Post = { source: 'scripting-news', url, date, created: created.toISOString(), title, body: lines.join('\n\n') };
-      const prior = byUrl.get(url);
-      // Two posts created in the same second share a permalink; keep both texts under it.
-      if (prior) prior.body += '\n\n' + post.body;
-      else byUrl.set(url, post);
-    }
+    return dayNum ? [{ date: `${month}-${String(dayNum).padStart(2, '0')}`, nodes: day.outline ?? [] }] : [];
+  });
+}
+
+// Two posts can share a permalink, such as those created in the same second; keep both texts under it.
+export function mergeByUrl(posts: Post[]): Post[] {
+  const byUrl = new Map<string, Post>();
+  for (const post of posts) {
+    const prior = byUrl.get(post.url);
+    if (prior) prior.body += '\n\n' + post.body;
+    else byUrl.set(post.url, post);
   }
   return [...byUrl.values()];
+}
+
+function dayPosts(date: string, nodes: Node[]): Post[] {
+  const posts: Post[] = [];
+  for (const node of nodes) {
+    const createdRaw = str(node, 'created');
+    const created = createdRaw ? new Date(createdRaw) : null;
+    if (!created || Number.isNaN(created.getTime())) continue;
+    const head = htmlToText(str(node, 'text') ?? '');
+    const kids = node.outline ?? [];
+    const titled = kids.length > 0;
+    const title = titled ? head || null : null;
+    const lines: string[] = [];
+    if (titled) paragraphs(kids, 0, lines);
+    if (lines.length === 0 && head) lines.push(head); // image-only posts: the title is all the text there is
+    if (lines.length === 0) continue;
+    const url = permalink(date, created, titled);
+    posts.push({ source: 'scripting-news', url, date, created: created.toISOString(), title, body: lines.join('\n\n') });
+  }
+  return posts;
 }

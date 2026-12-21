@@ -3,7 +3,7 @@
 // ingest reads it; the server's daily refresh leaves it alone.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { htmlToText, paragraphs, str, xml, type Node, type Post } from './parse.ts';
+import { decodeText, htmlToParagraphs, htmlToText, paragraphs, str, xml, type Node, type Post } from './parse.ts';
 
 const ORIGIN = 'http://scripting.com/davenet';
 
@@ -13,27 +13,6 @@ const SKIP = new Set(['1999/01/05/macWeekAndFrontier.html']);
 const FROM_OPML = new Map([['1996/02/20/foremma.html', 'For Emma']]);
 
 const PAGE = /<h2>(.*?)<\/h2>\s*<p><i>[^<]* by Dave Winer\.<\/i><\/p>(.*?)<\/td>\s*<\/tr>\s*<\/table>\s*<br><hr>/s;
-const BLOCK = /<\/?(?:p|h4|ul|ol|dl|dt|dd|blockquote|center|pre|table|tr|td)\b[^>]*>|<\/li>/gi;
-
-function resolveHref(href: string, base: string): string {
-  return /^[a-z]+:/i.test(href) || !URL.canParse(href, base) ? href : new URL(href, base).href;
-}
-
-function bodyText(html: string, url: string): string {
-  return html
-    .replace(/<rules>.*?<\/rules>/gis, '') // outliner formatting that leaked into the page
-    .replace(/<a name="[^"]*"><\/a>/gi, '')
-    .replace(/<a href="#\d+"><img [^>]*><\/a>/gi, '') // the permalink arrow beside each heading
-    .replace(/<(https?:\/\/[^\s<>]+|[^\s<>@]+@[^\s<>]+)>/gi, '$1') // <http://...> and <name@host> are text, not tags
-    .replace(/(<a\s[^>]*?href\s*=\s*")([^"]+)"/gi, (_, before: string, href: string) => `${before}${resolveHref(href, url)}"`)
-    .replace(/\s+/g, ' ')
-    .replace(/<li\b[^>]*>/gi, '<p>- ')
-    .split(BLOCK)
-    .map(htmlToText)
-    .filter(Boolean)
-    .join('\n\n');
-}
-
 function opmlBody(opml: string, title: string): string {
   const essays: Node[] = xml.parse(opml).opml.body.outline;
   const essay = essays.find((n) => str(n, 'text') === title);
@@ -55,7 +34,7 @@ export function loadDaveNet(htmlRoot: string, opmlRoot: string): Post[] {
     if (!page) throw new Error(`DaveNet: unexpected page layout in ${path}`);
     const url = `${ORIGIN}/${path}`;
     const opmlTitle = FROM_OPML.get(path);
-    const body = opmlTitle ? opmlBody(readFileSync(join(opmlRoot, `${path.slice(0, 4)}.opml`), 'utf8'), opmlTitle) : bodyText(page[2], url);
+    const body = opmlTitle ? opmlBody(decodeText(readFileSync(join(opmlRoot, `${path.slice(0, 4)}.opml`))), opmlTitle) : htmlToParagraphs(page[2], url);
     const date = path.slice(0, 10).replaceAll('/', '-');
     if (body && !byBody.has(body)) {
       byBody.set(body, { source: 'davenet', url, date, created: `${date}T00:00:00.000Z`, title: htmlToText(page[1]), body });
