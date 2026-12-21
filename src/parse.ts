@@ -3,13 +3,14 @@
 // titled node whose children are its paragraphs (nested for bullets).
 import { XMLParser } from 'fast-xml-parser';
 
-export const SOURCES = ['scripting-news', 'this.how'] as const;
+export const SOURCES = ['scripting-news', 'davenet', 'this.how'] as const;
 export type Source = (typeof SOURCES)[number];
+export const SOURCE_LABEL: Record<Source, string> = { 'scripting-news': 'Scripting News', davenet: 'DaveNet', 'this.how': 'this.how' };
 
 export type Post = {
   source: Source;
   url: string; // permalink, also the primary key
-  date: string; // YYYY-MM-DD: the day node for posts, dateCreated for this.how documents
+  date: string; // YYYY-MM-DD: the day node for posts, the path for DaveNet, dateCreated for this.how documents
   created: string; // ISO timestamp of the post node
   title: string | null;
   body: string; // plain text, paragraphs separated by blank lines
@@ -23,7 +24,10 @@ export const xml = new XMLParser({
   isArray: (name) => name === 'outline',
 });
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+const ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'",
+  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', ntilde: 'ñ', igrave: 'ì', icirc: 'î', uuml: 'ü', Ouml: 'Ö', copy: '©',
+};
 
 // Links become Markdown so short link posts keep their target.
 export function htmlToText(html: string): string {
@@ -36,7 +40,7 @@ export function htmlToText(html: string): string {
         const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
         return Number.isFinite(code) ? String.fromCodePoint(code) : m;
       }
-      return ENTITIES[e.toLowerCase()] ?? m;
+      return ENTITIES[e] ?? ENTITIES[e.toLowerCase()] ?? m;
     })
     .replace(/[ \t]+/g, ' ')
     .trim();

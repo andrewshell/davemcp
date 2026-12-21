@@ -1,5 +1,5 @@
 // Brings the index in line with a set of posts, one scope at a time: a month of Scripting News,
-// or all of this.how. Only new or changed chunks are embedded, so rerunning is cheap.
+// or all of DaveNet or this.how. Only new or changed chunks are embedded, so rerunning is cheap.
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { ensureVecTable, getMeta, setMeta, vecBlob } from './db.ts';

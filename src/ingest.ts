@@ -1,8 +1,9 @@
 // Usage: node src/ingest.ts   (after npm run fetch)
 // Indexes the Scripting News archive (data/Scripting-News/blog/opml), the saved live outline
-// (data/live/blog.opml) and this.how (data/this.how). Idempotent: only changed chunks get embedded.
+// (data/live/blog.opml), DaveNet (in the same repo) and this.how (data/this.how). Idempotent: only changed chunks get embedded.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { loadDaveNet } from './davenet.ts';
 import { openDb, setMeta } from './db.ts';
 import { loadEmbedder } from './embed.ts';
 import { parseBlog } from './parse.ts';
@@ -11,6 +12,8 @@ import { loadThisHow } from './thishow.ts';
 
 const ARCHIVE = 'data/Scripting-News/blog/opml';
 const LIVE = 'data/live/blog.opml';
+const DAVENET = 'data/Scripting-News/blog/earlyScriptingNews/davenet';
+const DAVENET_OPML = 'data/Scripting-News/blog/opmlOtherSources/DaveNet';
 const THIS_HOW = 'data/this.how';
 
 function blogFiles(): string[] {
@@ -25,6 +28,7 @@ function blogFiles(): string[] {
 const batches: Batch[] = blogFiles()
   .flatMap((f) => parseBlog(readFileSync(f, 'utf8')))
   .map((m) => ({ scope: { source: 'scripting-news' as const, month: m.month }, modified: m.modified, posts: m.posts }));
+batches.push({ scope: { source: 'davenet' }, posts: loadDaveNet(DAVENET, DAVENET_OPML) });
 const thisHow = loadThisHow(THIS_HOW);
 batches.push({ scope: { source: 'this.how' }, posts: thisHow.posts });
 

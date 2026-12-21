@@ -7,7 +7,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { getMeta, openDb } from './db.ts';
 import { loadEmbedder } from './embed.ts';
-import { SOURCES } from './parse.ts';
+import { SOURCES, SOURCE_LABEL } from './parse.ts';
 import { getDay, getPost, search, type Hit } from './search.ts';
 import { parseQuery, renderResults, searchForm } from './web.ts';
 import { refreshBlog, refreshThisHow } from './refresh.ts';
@@ -22,8 +22,6 @@ if (getMeta(db, 'model') !== embedder.model) {
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
 const text = (s: string) => ({ content: [{ type: 'text' as const, text: s }] });
 
-const LABEL = { 'scripting-news': 'Scripting News', 'this.how': 'this.how' } as const;
-
 // Search results and get_post may hand back https, a ?title= suffix, or this.how's index.opml form.
 function canonicalUrl(url: string): string {
   return url
@@ -35,7 +33,7 @@ function canonicalUrl(url: string): string {
 }
 
 function formatHit(h: Hit, i: number): string {
-  const head = `[${i + 1}] ${h.title ?? '(untitled)'} — ${LABEL[h.source]}, ${h.date}\n${h.url}`;
+  const head = `[${i + 1}] ${h.title ?? '(untitled)'} — ${SOURCE_LABEL[h.source]}, ${h.date}\n${h.url}`;
   return `${head}\n${h.text}${h.truncated ? '\n[excerpt; call get_post for the full text]' : ''}`;
 }
 
@@ -43,8 +41,8 @@ function buildServer(): McpServer {
   const server = new McpServer({
     name: 'davemcp',
     title: 'Dave Winer', // the display name clients may suggest for the connector
-    version: '0.2.0',
-    description: "Search Dave Winer's blog Scripting News and his this.how site.",
+    version: '0.3.0',
+    description: "Search Dave Winer's blog Scripting News, his DaveNet essays and his this.how site.",
     websiteUrl: 'https://davemcp.geekity.com/',
   });
 
@@ -53,15 +51,15 @@ function buildServer(): McpServer {
     {
       title: "Search Dave Winer's writing",
       description:
-        "Search Dave Winer's writing: his blog Scripting News (scripting.com, May 2017 to the latest archived month) " +
-        'and this.how, his site of docs, histories and how-tos about outliners, RSS, podcasting, blogging and his software. ' +
+        "Search Dave Winer's writing: his blog Scripting News (scripting.com, May 2017 to the latest archived month), " +
+        'DaveNet, the essays he sent by email from 1994 to 2004, and this.how, his site of docs, histories and how-tos about outliners, RSS, podcasting, blogging and his software. ' +
         'Hybrid semantic + keyword search. Returns posts and documents with source, date and permalink. Cite permalinks when using results.',
       inputSchema: {
         query: z.string().min(1).describe('What to look for, in natural language or keywords'),
         limit: z.number().int().min(1).max(25).default(8),
         after: DATE.optional().describe('Only posts on or after this date'),
         before: DATE.optional().describe('Only posts on or before this date'),
-        source: z.enum(SOURCES).optional().describe('Limit to one source; omit to search both'),
+        source: z.enum(SOURCES).optional().describe('Limit to one source; omit to search all'),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -75,13 +73,13 @@ function buildServer(): McpServer {
     'get_post',
     {
       title: 'Get a post or document',
-      description: 'Full text of one Scripting News post or this.how document, by the permalink returned from search.',
+      description: 'Full text of one Scripting News post, DaveNet essay or this.how document, by the permalink returned from search.',
       inputSchema: { url: z.string().url() },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ url }) => {
       const p = getPost(db, canonicalUrl(url));
-      return text(p ? `${p.title ?? '(untitled)'} — ${LABEL[p.source]}, ${p.date}\n${p.url}\n\n${p.body}` : `No post at ${url}`);
+      return text(p ? `${p.title ?? '(untitled)'} — ${SOURCE_LABEL[p.source]}, ${p.date}\n${p.url}\n\n${p.body}` : `No post at ${url}`);
     },
   );
 
@@ -111,11 +109,14 @@ function fillTemplate(): string {
   const blog = db
     .prepare("select count(*) n, min(date) first, max(date) last from posts where source = 'scripting-news'")
     .get() as { n: number; first: string; last: string };
-  const docs = (db.prepare("select count(*) n from posts where source = 'this.how'").get() as { n: number }).n;
+  const count = db.prepare('select count(*) n from posts where source = ?');
+  const essays = (count.get('davenet') as { n: number }).n;
+  const docs = (count.get('this.how') as { n: number }).n;
   const synced = getMeta(db, 'synced_at');
   return TEMPLATE.replace('{{posts}}', blog.n.toLocaleString('en-US'))
     .replace('{{first}}', monthYear(blog.first))
     .replace('{{last}}', new Date(`${blog.last}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }))
+    .replace('{{essays}}', essays.toLocaleString('en-US'))
     .replace('{{docs}}', docs.toLocaleString('en-US'))
     .replace('{{updated}}', synced ? new Date(synced).toUTCString().replace(' GMT', ' UTC') : 'not yet');
 }

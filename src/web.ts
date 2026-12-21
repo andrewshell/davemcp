@@ -1,8 +1,7 @@
 // The homepage search box: the same search the MCP tool runs, rendered as HTML.
 import type { Hit } from './search.ts';
-import { SOURCES, type Source } from './parse.ts';
+import { SOURCES, SOURCE_LABEL, type Source } from './parse.ts';
 
-const LABEL: Record<Source, string> = { 'scripting-news': 'Scripting News', 'this.how': 'this.how' };
 const EXCERPT = 600;
 
 const plain = (s: string) => s.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
@@ -49,7 +48,7 @@ export function searchForm(q: string, source?: Source): string {
   <label for="q" class="visually-hidden">Search Dave's writing</label>
   <input id="q" name="q" type="search" value="${escape(q)}" placeholder="Try: why outliners?" required>
   <select name="source" aria-label="Source">
-    ${option('', 'Everything')}${SOURCES.map((s) => option(s, LABEL[s])).join('')}
+    ${option('', 'Everything')}${SOURCES.map((s) => option(s, SOURCE_LABEL[s])).join('')}
   </select>
   <button type="submit">Search</button>
 </form>`;
@@ -62,7 +61,7 @@ export function renderResults(q: string, hits: Hit[]): string {
     .map(
       (h) => `<article>
   <h3><a href="${escape(h.url)}">${escape(heading(h))}</a></h3>
-  <p class="meta">${LABEL[h.source]} · ${h.date}</p>
+  <p class="meta">${SOURCE_LABEL[h.source]} · ${h.date}</p>
   ${renderText(excerpt(h))}
 </article>`,
     )
