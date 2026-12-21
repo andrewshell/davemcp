@@ -1,14 +1,29 @@
 # Dockge stack for /opt/stacks/davemcp/compose.yaml on web01.
-# scripts/deploy.sh loads the image over SSH and rewrites the image line.
+# Two copies of the server, each with its own index, so a release never interrupts searches: only one runs
+# at a time, except while scripts/deploy.sh starts the idle one and then stops the other. deploy/Caddyfile
+# proxies to whichever is up. The stopped copy is the previous release, kept for rollback.
+# scripts/deploy.sh loads images over SSH and fills in the tags.
 services:
   davemcp:
-    image: davemcp:unset
+    image: davemcp:unset-davemcp
     pull_policy: never
     restart: unless-stopped
     init: true
     mem_limit: 512m
+    stop_grace_period: 30s
     ports:
       - 127.0.0.1:8790:3000
     volumes:
       # The index; the server refreshes it daily from Dave's live outline.
       - ./state:/app/state
+  davemcp-b:
+    image: davemcp:unset-b
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    mem_limit: 512m
+    stop_grace_period: 30s
+    ports:
+      - 127.0.0.1:8792:3000
+    volumes:
+      - ./state-b:/app/state

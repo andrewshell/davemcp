@@ -1,0 +1,15 @@
+# davemcp (Dockge stack /opt/stacks/davemcp); see github.com/andrewshell/davemcp.
+davemcp.geekity.com {
+	encode zstd gzip
+	# Two copies, one running; see deploy/compose.yaml. Requests go to the first healthy one,
+	# and wait for one rather than fail while a release switches over.
+	reverse_proxy 127.0.0.1:8790 127.0.0.1:8792 {
+		lb_policy first
+		lb_try_duration 15s
+		lb_try_interval 250ms
+		fail_duration 5s
+		health_uri /health
+		health_interval 2s
+		health_timeout 2s
+	}
+}

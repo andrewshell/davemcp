@@ -1,40 +1,66 @@
 #!/bin/sh
-# Build the image, ship it to web01 over SSH, and restart the stack.
+# Release to web01 without interrupting searches: build the image, ship it over SSH, start the idle copy
+# of the server on it, and stop the old copy once the new one is healthy. See deploy/compose.yaml.
 # Usage: scripts/deploy.sh [--db] [tag]
-#   --db  also replace the server's index with the local scripting-news.db (needed after a schema
-#         change; done automatically on first deploy). Otherwise the server keeps its own index,
-#         which it refreshes daily.
+#   --db  also ship the local scripting-news.db as the new copy's index (needed after a schema change or
+#         when a source is added). Otherwise it starts from a snapshot of the running copy's index.
+# Roll back: on web01, in the stack folder, `docker compose start` the stopped service, wait until it is
+# healthy, then `docker compose stop` the other.
 set -eu
 host=wompland01web
 stack=/opt/stacks/davemcp
 db=false
 if [ "${1:-}" = "--db" ]; then db=true; shift; fi
 tag=${1:-$(date -u +%Y%m%d-%H%M)}
+remote() { ssh "$host" "cd $stack && $1"; }
+
+# Which copy is live, and what it runs.
+live=$(remote 'docker compose ps --services --status running')
+case "$live" in
+  davemcp) next=davemcp-b port=8792 state=state-b old_state=state ;;
+  davemcp-b) next=davemcp port=8790 state=state old_state=state-b ;;
+  *) echo "expected exactly one running copy, found: ${live:-none}" >&2; exit 1 ;;
+esac
+live_tag=$(remote "docker inspect --format '{{.Config.Image}}' \$(docker compose ps -q $live)")
+live_tag=${live_tag#davemcp:}
+if ! ssh "$host" "grep -q 'reverse_proxy.*127.0.0.1:8790.*127.0.0.1:8792' /etc/caddy/Caddyfile"; then
+  echo "Caddy on $host only proxies one copy; install deploy/Caddyfile first" >&2; exit 1
+fi
+if [ "$db" = true ] && [ ! -f scripting-news.db ]; then echo "run npm run ingest first" >&2; exit 1; fi
 
 docker build --platform linux/amd64 -t "davemcp:$tag" .
 docker save "davemcp:$tag" | gzip | ssh "$host" 'gunzip | docker load'
 docker rmi "davemcp:$tag" >/dev/null
-ssh "$host" "mkdir -p $stack/state"
-scp -q deploy/compose.yaml "$host:$stack/compose.yaml"
-ssh "$host" "sed -i 's|image: davemcp:.*|image: davemcp:$tag|' $stack/compose.yaml"
 
-if [ "$db" = false ] && ! ssh "$host" "test -f $stack/state/scripting-news.db"; then db=true; fi
+# The idle copy's old container goes first, so nothing holds the index being replaced.
+if [ "$next" = davemcp ]; then a=$tag b=$live_tag; else a=$live_tag b=$tag; fi
+remote "docker compose rm -sf $next >/dev/null 2>&1 || true; mkdir -p $state && rm -f $state/scripting-news.db*"
+sed -e "s|davemcp:unset-davemcp|davemcp:$a|" -e "s|davemcp:unset-b|davemcp:$b|" deploy/compose.yaml | ssh "$host" "cat > $stack/compose.yaml"
+
 if [ "$db" = true ]; then
-  test -f scripting-news.db || { echo "run npm run ingest first" >&2; exit 1; }
-  sqlite3 scripting-news.db 'pragma wal_checkpoint(truncate);' >/dev/null
-  scp -q scripting-news.db "$host:$stack/state/scripting-news.db.new"
-  ssh "$host" "cd $stack && docker compose stop 2>/dev/null; mv state/scripting-news.db.new state/scripting-news.db && rm -f state/scripting-news.db-wal state/scripting-news.db-shm"
+  tmp=$(mktemp -d)
+  sqlite3 scripting-news.db "vacuum into '$tmp/scripting-news.db'"
+  gzip -1 <"$tmp/scripting-news.db" | ssh "$host" "gunzip > $stack/$state/scripting-news.db"
+  rm -r "$tmp"
   echo "uploaded index"
+else
+  # A consistent copy, taken while the live server keeps using it.
+  remote "docker compose exec -T $live node -e \"new (require('node:sqlite').DatabaseSync)('/app/state/scripting-news.db').exec(\\\"vacuum into '/app/state/snapshot.db'\\\")\" && mv $old_state/snapshot.db $state/scripting-news.db"
+  echo "copied the live index"
 fi
 
-ssh "$host" "cd $stack && docker compose up -d"
-for i in $(seq 1 30); do
-  if ssh "$host" 'curl -sf http://127.0.0.1:8790/health' >/dev/null; then
-    ssh "$host" "docker images --format '{{.Repository}}:{{.Tag}}' | grep '^davemcp:' | grep -v ':$tag\$' | xargs -r docker rmi" >/dev/null 2>&1 || true
-    echo "davemcp:$tag is up"
+remote "docker compose up -d --no-deps $next"
+for i in $(seq 1 60); do
+  if ssh "$host" "curl -sf http://127.0.0.1:$port/health" >/dev/null; then
+    sleep 5 # let Caddy's health check see it too
+    remote "docker compose stop $live"
+    # Keep this release and the previous one; remove older images.
+    ssh "$host" "docker images --format '{{.Repository}}:{{.Tag}}' | grep '^davemcp:' | grep -vxF -e 'davemcp:$tag' -e 'davemcp:$live_tag' | xargs -r docker rmi" >/dev/null 2>&1 || true
+    echo "davemcp:$tag is live in $next; $live ($live_tag) is stopped and kept for rollback"
     exit 0
   fi
   sleep 2
 done
-echo "health check failed" >&2
+remote "docker compose logs --tail 30 $next; docker compose stop $next" >&2
+echo "$next never became healthy; $live is still serving" >&2
 exit 1
