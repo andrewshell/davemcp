@@ -51,9 +51,9 @@ function buildServer(): McpServer {
     {
       title: "Search Dave Winer's writing",
       description:
-        "Search Dave Winer's writing: his blog Scripting News (scripting.com, April 1997 to today, except July 2010 to July 2016), " +
-        'DaveNet, the essays he sent by email from 1994 to 2004, and this.how, his site of docs, histories and how-tos about outliners, RSS, podcasting, blogging and his software. ' +
-        'Until May 2002 each blog result is a whole day; after that, a single post. ' +
+        "Search Dave Winer's writing: his blog Scripting News (scripting.com), " +
+        'DaveNet, the essays he sent by email before and alongside the blog, and this.how, his site of docs, histories and how-tos about outliners, RSS, podcasting, blogging and his software. ' +
+        'A blog result is a single post, or a whole day for the oldest entries. ' +
         'Hybrid semantic + keyword search. Returns posts and documents with source, date and permalink. Cite permalinks when using results.',
       inputSchema: {
         query: z.string().min(1).describe('What to look for, in natural language or keywords'),
