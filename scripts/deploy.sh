@@ -1,11 +1,12 @@
 #!/bin/sh
 # Release to web01 without interrupting searches: build the image, ship it over SSH, start the idle copy
-# of the server on it, and stop the old copy once the new one is healthy. See deploy/compose.yaml.
+# of the server on it, and remove the old copy's container once the new one is healthy (Dockge shows a stack
+# with any stopped container as exited). See deploy/compose.yaml.
 # Usage: scripts/deploy.sh [--db] [tag]
 #   --db  also ship the local scripting-news.db as the new copy's index (needed after a schema change or
 #         when a source is added). Otherwise it starts from a snapshot of the running copy's index.
-# Roll back: on web01, in the stack folder, `docker compose start` the stopped service, wait until it is
-# healthy, then `docker compose stop` the other.
+# Roll back: on web01, in the stack folder, `docker compose up -d --no-deps` the idle service, wait until it is
+# healthy, then `docker compose rm -sf` the other. The idle service's image and index are kept for this.
 set -eu
 host=wompland01web
 stack=/opt/stacks/davemcp
@@ -53,14 +54,14 @@ remote "docker compose up -d --no-deps $next"
 for i in $(seq 1 60); do
   if ssh "$host" "curl -sf http://127.0.0.1:$port/health" >/dev/null; then
     sleep 5 # let Caddy's health check see it too
-    remote "docker compose stop $live"
+    remote "docker compose rm -sf $live"
     # Keep this release and the previous one; remove older images.
     ssh "$host" "docker images --format '{{.Repository}}:{{.Tag}}' | grep '^davemcp:' | grep -vxF -e 'davemcp:$tag' -e 'davemcp:$live_tag' | xargs -r docker rmi" >/dev/null 2>&1 || true
-    echo "davemcp:$tag is live in $next; $live ($live_tag) is stopped and kept for rollback"
+    echo "davemcp:$tag is live in $next; $live ($live_tag) is idle, its image and index kept for rollback"
     exit 0
   fi
   sleep 2
 done
-remote "docker compose logs --tail 30 $next; docker compose stop $next" >&2
+remote "docker compose logs --tail 30 $next; docker compose rm -sf $next" >&2
 echo "$next never became healthy; $live is still serving" >&2
 exit 1

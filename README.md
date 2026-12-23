@@ -65,7 +65,7 @@ claude mcp add --transport http dave-winer https://davemcp.geekity.com/mcp
 
 1. Builds the image and loads it on web01 over SSH (`docker save | docker load`, no registry).
 2. Gives the idle copy an index: a snapshot of the live one, or with `--db` the local `scripting-news.db`. Use `--db` after a schema change or when a source is added.
-3. Starts the idle copy, waits until it is healthy, then stops the old one, which stays for rollback.
+3. Starts the idle copy, waits until it is healthy, then removes the old one's container. Its image and index stay for rollback (see the top of the script).
 
 Indexing happens on your machine, never on the server. Caddy (`deploy/Caddyfile`) checks both ports, 8790 and 8792, and proxies `davemcp.geekity.com` to whichever copy is healthy.
 

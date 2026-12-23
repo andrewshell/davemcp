@@ -1,7 +1,7 @@
 # Dockge stack for /opt/stacks/davemcp/compose.yaml on web01.
 # Two copies of the server, each with its own index, so a release never interrupts searches: only one runs
-# at a time, except while scripts/deploy.sh starts the idle one and then stops the other. deploy/Caddyfile
-# proxies to whichever is up. The stopped copy is the previous release, kept for rollback.
+# at a time, except while scripts/deploy.sh starts the idle one and then removes the other. deploy/Caddyfile
+# proxies to whichever is up. The idle copy has no container; its image and index are the previous release, kept for rollback.
 # scripts/deploy.sh loads images over SSH and fills in the tags.
 services:
   davemcp:
