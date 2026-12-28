@@ -18,7 +18,8 @@
     "ingest": "node src/ingest.ts",
     "start": "node src/server.ts",
     "search": "node src/cli.ts",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "test": "node --test test/*.test.ts"
   },
   "engines": {
     "node": ">=24"

@@ -7,6 +7,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { getMeta, openDb } from './db.ts';
 import { loadEmbedder } from './embed.ts';
+import { answer } from './http.ts';
 import { SOURCES, SOURCE_LABEL } from './parse.ts';
 import { getDay, getPost, search, type Hit } from './search.ts';
 import { parseQuery, renderResults, searchForm } from './web.ts';
@@ -129,8 +130,7 @@ async function homePage(params: URLSearchParams): Promise<string> {
 }
 
 let draining = false;
-const http = createServer(async (req, res) => {
-  const url = new URL(req.url ?? '/', 'http://x');
+const http = createServer(answer(async (req, res, url) => {
   const path = url.pathname;
   if (path === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
     const html = await homePage(url.searchParams);
@@ -156,14 +156,9 @@ const http = createServer(async (req, res) => {
     transport.close();
     server.close();
   });
-  try {
-    await server.connect(transport);
-    await transport.handleRequest(req, res);
-  } catch (err) {
-    console.error(err);
-    if (!res.headersSent) res.writeHead(500).end();
-  }
-});
+  await server.connect(transport);
+  await transport.handleRequest(req, res);
+}));
 http.listen(PORT, () => console.log(`davemcp on :${PORT}/mcp (${embedder.model})`));
 
 // A release stops the old copy once the new one is up. Fail health checks first and keep answering until
